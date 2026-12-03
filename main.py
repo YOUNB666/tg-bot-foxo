@@ -1,49 +1,62 @@
 import os
 from fastapi import FastAPI, Request
 from openai import OpenAI
-from telegram.ext import ApplicationBuilder, ContextTypes, MessageHandler, filters
+from telegram.ext import ApplicationBuilder
 from telegram import Update
 
-app = FastAPI()
-
-# 读取环境变量（Render后台环境变量里填）
+# ========== 读取环境变量（不用改这里的名字！） ==========
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-FOXO_BASE = os.getenv("FOXO_API_BASE")
-FOXO_KEY = os.getenv("FOXO_API_KEY")
+API_BASE = os.getenv("FOXO_API_BASE")
+API_KEY = os.getenv("FOXO_API_KEY")
+MODEL = "deepseek-chat"
 
-client = OpenAI(
-    api_key=FOXO_KEY,
-    base_url=FOXO_BASE
+# 初始化 DeepSeek 客户端
+ai_client = OpenAI(
+    base_url=API_BASE,
+    api_key=API_KEY
 )
 
-# 消息处理逻辑
-async def chat_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_text = update.effective_message.text
-    resp = client.chat.completions.create(
-        model="auto",
-        messages=[{"role": "user", "content": user_text}]
-    )
-    reply = resp.choices[0].message.content
-    await update.message.reply_text(reply)
+# FastAPI 服务
+app = FastAPI(title="TG DeepSeek Bot")
+WEBHOOK_ROUTE = "/webhook"
+# Render自带内置变量 RENDER_SERVICE_NAME，自动拼接你的网址，不用手动填域名
+WEBHOOK_FULL_URL = f"https://{os.getenv('RENDER_SERVICE_NAME')}.onrender.com{WEBHOOK_ROUTE}"
 
-# 初始化TG bot
-bot_app = ApplicationBuilder().token(BOT_TOKEN).build()
-bot_app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat_handler))
+# TG Bot 实例
+tg_bot = ApplicationBuilder().token(BOT_TOKEN).build()
 
-# webhook接口
-@app.post("/webhook")
-async def webhook(req: Request):
-    data = await req.json()
-    update = Update.de_json(data, bot_app.bot)
-    await bot_app.process_update(update)
+
+async def msg_handler(update: Update):
+    """接收用户消息，调用DeepSeek，返回回答"""
+    user_msg = update.effective_message.text
+    try:
+        result = ai_client.chat.completions.create(
+            model=MODEL,
+            messages=[{"role": "user", "content": user_msg}]
+        )
+        reply_text = result.choices[0].message.content
+    except Exception as err:
+        reply_text = f"❌ 请求失败：\n{str(err)}"
+    await update.effective_message.reply_text(reply_text)
+
+
+@app.on_event("startup")
+async def bot_start():
+    """服务启动时初始化机器人+注册webhook"""
+    await tg_bot.initialize()
+    await tg_bot.bot.set_webhook(url=WEBHOOK_FULL_URL)
+
+
+@app.post(WEBHOOK_ROUTE)
+async def receive_tg_msg(req: Request):
+    """TG推送消息的入口"""
+    raw = await req.json()
+    update_obj = Update.de_json(raw, tg_bot.bot)
+    await msg_handler(update_obj)
     return {"ok": True}
 
-# 启动时设置webhook
-@app.on_event("startup")
-async def hook_setup():
-    url = "https://tg-bot-foxo.onrender.com/webhook"
-    await bot_app.bot.set_webhook(url=url)
 
 @app.get("/")
-async def index():
-    return {"msg": "FOXO TG bot running"}
+async def home_page():
+    """主页测试，打开链接看是否正常运行"""
+    return {"status": "online", "bot": "DeepSeek TG bot"}
