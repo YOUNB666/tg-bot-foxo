@@ -1,0 +1,6 @@
+fastapi
+uvicorn[标准]
+python-telegram-bot==20.7
+OpenAI
+含硫的
+python-dotenv
