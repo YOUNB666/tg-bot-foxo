@@ -1,6 +1,7 @@
 fastapi
-uvicorn[标准]
+uvicorn[standard]
 python-telegram-bot==20.7
-OpenAI
-含硫的
+openai
+pydantic
 python-dotenv
+
