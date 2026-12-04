@@ -4,4 +4,4 @@ python-telegram-bot==20.6
 openai
 pydantic
 python-dotenv
-
+aiohttp
